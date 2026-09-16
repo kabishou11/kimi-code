@@ -677,7 +677,7 @@ export class AgentFullCompactionService extends Service implements IAgentFullCom
             runRequest,
             signal,
           );
-          attempt = collectSummary(result);
+          attempt = collectSummary(result, messagesToCompact.length);
           break;
         } catch (error) {
           const isContextOverflow = this.shouldRecoverFromContextOverflow(
@@ -853,7 +853,27 @@ function findAPIStatusError(error: unknown): APIStatusError | undefined {
   return undefined;
 }
 
-function collectSummary(finish: AgentLLMRequestFinish): CompactionAttemptResult {
+const MIN_USABLE_COMPACTION_SUMMARY_CHARS = 16;
+const MIN_USABLE_COMPACTION_SUMMARY_CHARS_FOR_LARGE_HISTORY = 64;
+const LARGE_COMPACTION_HISTORY_MESSAGE_COUNT = 10;
+
+function isUsableCompactionSummary(summary: string, compactedCount: number): boolean {
+  const trimmed = summary.trim();
+  if (trimmed.length === 0) return false;
+  if (trimmed.length < MIN_USABLE_COMPACTION_SUMMARY_CHARS) return false;
+  if (
+    compactedCount >= LARGE_COMPACTION_HISTORY_MESSAGE_COUNT &&
+    trimmed.length < MIN_USABLE_COMPACTION_SUMMARY_CHARS_FOR_LARGE_HISTORY
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function collectSummary(
+  finish: AgentLLMRequestFinish,
+  compactedCount: number,
+): CompactionAttemptResult {
   if (finish.providerFinishReason === 'truncated') {
     throw new CompactionTruncatedError();
   }
@@ -863,9 +883,9 @@ function collectSummary(finish: AgentLLMRequestFinish): CompactionAttemptResult 
     .map((part) => part.text)
     .join('')
     .trim();
-  if (summary.length === 0) {
+  if (!isUsableCompactionSummary(summary, compactedCount)) {
     throw new APIEmptyResponseError(
-      'The compaction response did not contain a non-empty summary.',
+      'The compaction response did not contain a usable summary.',
     );
   }
 

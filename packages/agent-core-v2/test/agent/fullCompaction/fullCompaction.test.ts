@@ -858,6 +858,51 @@ describe('FullCompaction', () => {
     await ctx.expectResumeMatches();
   });
 
+  it('retries acknowledgement-only summaries instead of applying them as handoffs', async () => {
+    vi.useFakeTimers();
+    const firstAckSummary = deferred<void>();
+    let attempts = 0;
+    const generate: GenerateFn = requesterFromGenerateFn(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        firstAckSummary.resolve();
+        return textResult('ACK_21');
+      }
+      return textResult(
+        'Business update preserved: delivery day is Wednesday and middle verification code is 682514. Continue from the latest request.',
+      );
+    });
+    const ctx = testAgent({ generate });
+    ctx.configure({
+      provider: CATALOGUED_PROVIDER,
+      modelCapabilities: CATALOGUED_MODEL_CAPABILITIES,
+    });
+    ctx.appendExchange(1, 'old user one', 'old assistant one', 20);
+    ctx.appendExchange(2, 'recent user two', 'recent assistant two', 80);
+    const compacted = ctx.once('full_compaction.complete');
+    const completed = ctx.once('compaction.completed');
+
+    await ctx.rpc.beginCompaction({});
+    await firstAckSummary.promise;
+    await vi.advanceTimersByTimeAsync(10_000);
+    await compacted;
+    await completed;
+
+    expect(attempts).toBe(2);
+    expect(ctx.compactHistory()).toEqual([
+      { role: 'user', text: 'old user one' },
+      { role: 'user', text: 'recent user two' },
+      {
+        role: 'user',
+        text: `${COMPACTION_SUMMARY_PREFIX}\nBusiness update preserved: delivery day is Wednesday and middle verification code is 682514. Continue from the latest request.`,
+      },
+      { role: 'user', text: buildCompactionContinuationText() },
+    ]);
+    expect(ctx.compactHistory().map((entry) => entry.text).join('\n')).not.toContain('ACK_21');
+    vi.useRealTimers();
+    await ctx.expectResumeMatches();
+  });
+
   it('reduces the compacted prefix and retries when the model returns only thinking content', async () => {
     vi.useFakeTimers();
     const firstThinkOnly = deferred<void>();
