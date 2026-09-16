@@ -208,12 +208,30 @@ export function createProxyDispatcher(
 export interface InstallProxyDeps {
   readonly setGlobalDispatcher: (dispatcher: Dispatcher) => void;
   readonly createProxyDispatcher: (env: Env) => Dispatcher | undefined;
+  readonly closeDispatcher?: (dispatcher: Dispatcher) => void;
 }
 
 const defaultInstallProxyDeps: InstallProxyDeps = {
   setGlobalDispatcher: undiciSetGlobalDispatcher,
   createProxyDispatcher,
+  closeDispatcher: (dispatcher) => {
+    void dispatcher.close();
+  },
 };
+
+let installedProxyDispatcher: Dispatcher | undefined;
+
+function closeInstalledProxyDispatcher(
+  closeDispatcher: ((dispatcher: Dispatcher) => void) | undefined,
+): void {
+  const previous = installedProxyDispatcher;
+  installedProxyDispatcher = undefined;
+  if (previous === undefined || closeDispatcher === undefined) return;
+  try {
+    closeDispatcher(previous);
+  } catch {
+  }
+}
 
 export function installGlobalProxyDispatcher(
   env: Env,
@@ -221,8 +239,26 @@ export function installGlobalProxyDispatcher(
 ): boolean {
   const dispatcher = deps.createProxyDispatcher(env);
   if (dispatcher === undefined) return false;
+  closeInstalledProxyDispatcher(deps.closeDispatcher);
   deps.setGlobalDispatcher(dispatcher);
+  installedProxyDispatcher = dispatcher;
   return true;
+}
+
+export function rebuildGlobalProxyDispatcher(
+  env: Env = process.env,
+  deps: InstallProxyDeps = defaultInstallProxyDeps,
+): boolean {
+  return installGlobalProxyDispatcher(env, deps);
+}
+
+export function maybeRebuildGlobalProxyDispatcherOnConnectionError(
+  errorKind: string,
+  env: Env = process.env,
+  deps: InstallProxyDeps = defaultInstallProxyDeps,
+): boolean {
+  if (errorKind !== 'connection') return false;
+  return rebuildGlobalProxyDispatcher(env, deps);
 }
 
 export function proxyEnvForChild(env: Env): Record<string, string> {

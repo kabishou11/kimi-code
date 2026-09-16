@@ -37,6 +37,7 @@ import { emptyUsage, type TokenUsage } from '#/llm/usage';
 import type { ToolResult } from '#/tool/executor';
 import type { ToolOutput } from '#/tool/machine';
 import { createAbortScope, withAbort, type AbortScope } from '#/utils/abort';
+import { maybeRebuildGlobalProxyDispatcherOnConnectionError } from '#/_base/utils/proxy';
 
 import { MaxStepsExceededError } from './errors';
 import { estimateUsedContextTokens } from './context-usage';
@@ -677,8 +678,9 @@ export function createTurnMachine(
                 shouldRetry(retry, context.attempt, event.cause.error),
               target: 'retrying',
               actions: [
-                ({ context }) => {
+                ({ context, event }) => {
                   context.accumulator.rollback();
+                  maybeRebuildGlobalProxyDispatcherOnConnectionError(event.cause.error.kind);
                 },
                 assign({
                   delayMs: ({ context, event }) =>

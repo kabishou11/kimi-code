@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createProxyDispatcher,
   installGlobalProxyDispatcher,
+  maybeRebuildGlobalProxyDispatcherOnConnectionError,
+  rebuildGlobalProxyDispatcher,
   isProxyConfigured,
   makeNoProxyMatcher,
   proxyEnvForChild,
@@ -144,4 +146,43 @@ describe('proxy utilities', () => {
     expect(childEnv['NO_PROXY']).toBe('internal.example.test,localhost,127.0.0.1,::1,[::1]');
     expect(childEnv['no_proxy']).toBe('internal.example.test,localhost,127.0.0.1,::1,[::1]');
   });
+
+  it('rebuilds the global proxy dispatcher and closes the previous one', () => {
+    const first = { id: 'first', close: vi.fn() } as never;
+    const second = { id: 'second', close: vi.fn() } as never;
+    const setGlobalDispatcher = vi.fn();
+    const closeDispatcher = vi.fn();
+    const createDispatcher = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+
+    expect(
+      installGlobalProxyDispatcher(
+        { HTTP_PROXY: 'http://p:3128' },
+        { setGlobalDispatcher, createProxyDispatcher: createDispatcher, closeDispatcher },
+      ),
+    ).toBe(true);
+    expect(
+      rebuildGlobalProxyDispatcher(
+        { HTTP_PROXY: 'http://p:3128' },
+        { setGlobalDispatcher, createProxyDispatcher: createDispatcher, closeDispatcher },
+      ),
+    ).toBe(true);
+    expect(closeDispatcher).toHaveBeenCalledWith(first);
+    expect(setGlobalDispatcher).toHaveBeenLastCalledWith(second);
+    expect(
+      maybeRebuildGlobalProxyDispatcherOnConnectionError(
+        'timeout',
+        { HTTP_PROXY: 'http://p:3128' },
+        { setGlobalDispatcher, createProxyDispatcher: createDispatcher, closeDispatcher },
+      ),
+    ).toBe(false);
+    createDispatcher.mockReturnValueOnce({ id: 'third' } as never);
+    expect(
+      maybeRebuildGlobalProxyDispatcherOnConnectionError(
+        'connection',
+        { HTTP_PROXY: 'http://p:3128' },
+        { setGlobalDispatcher, createProxyDispatcher: createDispatcher, closeDispatcher },
+      ),
+    ).toBe(true);
+  });
+
 });

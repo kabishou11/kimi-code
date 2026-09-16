@@ -345,6 +345,18 @@ function isOpenAIInsufficientQuotaError(error: RawOpenAISDKAPIError): boolean {
   return error.message.toLowerCase().includes('insufficient_quota');
 }
 
+
+function formatMessageWithCause(error: Error): string {
+  const cause = error.cause;
+  if (cause instanceof Error && cause.message.length > 0 && cause.message !== error.message) {
+    return `${error.message} (${cause.message})`;
+  }
+  if (typeof cause === 'string' && cause.length > 0) {
+    return `${error.message} (${cause})`;
+  }
+  return error.message;
+}
+
 export function convertOpenAIError(
   error: unknown,
   classifyErrorHook?: (error: unknown) => LlmRemoteErrorMessage | undefined,
@@ -357,10 +369,10 @@ export function convertOpenAIError(
     return hooked;
   }
   if (error instanceof RawOpenAISDKConnectionTimeoutError) {
-    return { kind: 'timeout', message: error.message };
+    return { kind: 'timeout', message: formatMessageWithCause(error) };
   }
   if (error instanceof RawOpenAISDKConnectionError) {
-    return { kind: 'connection', message: error.message };
+    return { kind: 'connection', message: formatMessageWithCause(error) };
   }
   if (error instanceof RawOpenAISDKAPIError && typeof error.status === 'number') {
     const requestId = error.requestID ?? null;

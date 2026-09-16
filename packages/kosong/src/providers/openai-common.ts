@@ -117,6 +117,18 @@ function isOpenAIInsufficientQuotaError(error: OpenAIAPIError): boolean {
   return error.message.toLowerCase().includes('insufficient_quota');
 }
 
+
+function formatMessageWithCause(error: Error): string {
+  const cause = error.cause;
+  if (cause instanceof Error && cause.message.length > 0 && cause.message !== error.message) {
+    return `${error.message} (${cause.message})`;
+  }
+  if (typeof cause === 'string' && cause.length > 0) {
+    return `${error.message} (${cause})`;
+  }
+  return error.message;
+}
+
 export function convertOpenAIError(
   error: unknown,
   convertErrorHook?: (error: unknown) => ChatProviderError | undefined,
@@ -140,10 +152,10 @@ export function convertOpenAIError(
   }
   // v6: APIConnectionTimeoutError extends APIConnectionError, check timeout first
   if (error instanceof OpenAITimeoutError) {
-    return new APITimeoutError(error.message);
+    return new APITimeoutError(formatMessageWithCause(error));
   }
   if (error instanceof OpenAIConnectionError) {
-    return new APIConnectionError(error.message);
+    return new APIConnectionError(formatMessageWithCause(error));
   }
   // APIError with a status code => status error
   if (error instanceof OpenAIAPIError && typeof error.status === 'number') {
